@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
-import { getLedger, LedgerState, LedgerBlock } from "./ledger-prisma";
+import { getLedger, LedgerState, restoreCanonicalBlocks } from "./ledger-prisma";
+import { LedgerBlock } from "./blockchain";
 import { sha256, stable, validateChain } from "./blockchain";
 import { randomUUID } from "crypto";
 
@@ -218,7 +219,7 @@ function report(network: any): ConsensusReport {
   const consensus = consensusFor(network);
   const latest = consensus.canonicalSnapshot.blocks.at(-1);
   const nodes = network.nodes.map(({ snapshot: _snapshot, ...node }: any) => ({ ...node, consensus: node.stateHash === consensus.canonicalHash ? "AGREE" as const : "REJECT" as const }));
-  const compromisedNodes = nodes.filter((node) => node.consensus === "REJECT").length;
+  const compromisedNodes = nodes.filter((node: any) => node.consensus === "REJECT").length;
   return {
     canonicalStateHash: consensus.canonicalHash,
     chainHeight: latest?.index ?? 0,
@@ -330,8 +331,9 @@ async function verifyNetworkIntegrityUnlocked() {
     const wasCompromised = node.status === "COMPROMISED";
     node.status = "COMPROMISED";
     node.updatedAt = isoNow();
-    if (!wasCompromised) {
-      const firstDifference = node.snapshot.assets.find((asset: any, index: number) => asset.fileHash !== consensus.canonicalSnapshot.assets[index]?.fileHash);
+    if (!wasCompromised && node.snapshot) {
+      const nodeSnapshot = node.snapshot as any as LedgerSnapshot;
+      const firstDifference = nodeSnapshot.assets.find((asset: any, index: number) => asset.fileHash !== consensus.canonicalSnapshot.assets[index]?.fileHash);
       await recordSecurityEvent({ type: "DATABASE_RECORD_COMPROMISED", nodeId: node.nodeId, ipAssetId: firstDifference?.id, expectedHash: firstDifference ? consensus.canonicalSnapshot.assets.find((asset: any) => asset.id === firstDifference.id)?.fileHash : consensus.canonicalHash, detectedHash: firstDifference?.fileHash ?? node.stateHash, description: "DATABASE RECORD COMPROMISED", });
     }
   }
@@ -350,16 +352,16 @@ export async function registerNode(input: { nodeId?: unknown }) {
   const candidate = typeof input.nodeId === "string" ? input.nodeId.trim().toUpperCase() : "";
   if (!/^NODE-[A-Z0-9]{4,16}$/.test(candidate)) throw new Error("Node ID must use the format NODE-XXXX.");
   const network = await openNetwork();
-  const existing = network.nodes.find((node) => node.nodeId === candidate);
+  const existing = network.nodes.find((node: any) => node.nodeId === candidate);
   if (existing) { existing.lastSeen = isoNow(); existing.updatedAt = isoNow(); await saveNetwork(network); return { node: existing, consensus: report(network), created: false }; }
   const node = makeNode(candidate, network.canonicalSnapshot);
-  network.nodes.push(node);
+  network.nodes.push(node as any);
   await saveNetwork(network);
   return { node, consensus: report(network), created: true };
 }
 
 function findNode(network: any, nodeId: string) {
-  const node = network.nodes.find((candidate) => candidate.nodeId === nodeId.toUpperCase());
+  const node = network.nodes.find((candidate: any) => candidate.nodeId === nodeId.toUpperCase());
   if (!node) throw new Error("Node not found.");
   return node;
 }
@@ -376,7 +378,7 @@ export async function createDivergentNodeState(input: { nodeId?: unknown; assetI
   const network = await openNetwork();
   const node = findNode(network, nodeId);
   const assetId = typeof input.assetId === "string" ? input.assetId : network.canonicalSnapshot.assets[0]?.id;
-  const asset = node.snapshot.assets.find((candidate) => candidate.id === assetId);
+  const asset = (node.snapshot as any).assets.find((candidate: any) => candidate.id === assetId);
   if (!asset) throw new Error("Asset not found in node replica.");
   asset.fileHash = sha256(`${asset.fileHash}:NODE-INTEGRITY-TEST:${randomUUID()}`);
   node.stateHash = hashLedgerSnapshot(node.snapshot);
@@ -384,7 +386,7 @@ export async function createDivergentNodeState(input: { nodeId?: unknown; assetI
   node.status = "OUT_OF_SYNC";
   node.updatedAt = isoNow();
   await saveNetwork(network);
-  return { node: { ...node, snapshot: undefined }, expectedCanonicalHash: network.canonicalSnapshot.assets.find((candidate) => candidate.id === assetId)?.fileHash, detectedNodeHash: asset.fileHash, assetId };
+  return { node: { ...node, snapshot: undefined }, expectedCanonicalHash: network.canonicalSnapshot.assets.find((candidate: any) => candidate.id === assetId)?.fileHash, detectedNodeHash: asset.fileHash, assetId };
 }
 
 export async function restoreNodeFromCanonical(input: { nodeId?: unknown; restoreFile?: unknown }) {
@@ -395,7 +397,7 @@ export async function restoreNodeFromCanonical(input: { nodeId?: unknown; restor
   if (!before.consensusAchieved) throw new Error("Canonical recovery is unavailable because the network has no quorum.");
   network = await openNetwork();
   const node = findNode(network, nodeId);
-  const divergentAsset = node.snapshot.assets.find((asset) => asset.fileHash !== network.canonicalSnapshot.assets.find((candidate) => candidate.id === asset.id)?.fileHash);
+  const divergentAsset = (node.snapshot as any).assets.find((asset: any) => asset.fileHash !== network.canonicalSnapshot.assets.find((candidate: any) => candidate.id === asset.id)?.fileHash);
   node.status = "RECOVERING";
   node.updatedAt = isoNow();
   await saveNetwork(network);
@@ -452,16 +454,17 @@ export async function recoverBlockchainFromCanonical(input: { nodeId?: unknown }
       });
     }
     const recovery = { validation: validateChain(ledgerData.blocks), blockCount: ledgerData.blocks.length };
-    network.canonicalSnapshot = clone(activeTest.canonicalSnapshot);
-    network.canonicalStateHash = activeTest.canonicalStateHash;
-    network.nodes = clone(activeTest.nodes);
-    const { snapshot: _snapshot, testBlocks: _testBlocks, testChainHash: _testChainHash, ...recoveredTest } = activeTest;
+    const test = activeTest as any;
+    network.canonicalSnapshot = clone(test.canonicalSnapshot);
+    network.canonicalStateHash = test.canonicalStateHash;
+    network.nodes = clone(test.nodes);
+    const { snapshot: _snapshot, testBlocks: _testBlocks, testChainHash: _testChainHash, ...recoveredTest } = test;
     const lastTest: PublicControlledBlockTest = { ...recoveredTest, status: "RECOVERED", recoveredAt: isoNow() };
     network.lastControlledTest = lastTest;
     network.activeControlledTest = undefined;
-    if (activeTest.securityEventId) await resolveSecurityEvent(activeTest.securityEventId, `Controlled demonstration/test overlay cleared and exact canonical snapshot restored after root cause Block #${activeTest.rootCauseBlock}.`);
+    if (test.securityEventId) await resolveSecurityEvent(test.securityEventId, `Controlled demonstration/test overlay cleared and exact canonical snapshot restored after root cause Block #${test.rootCauseBlock}.`);
     await saveNetwork(network);
-    await recordSecurityEvent({ type: "BLOCKCHAIN_RESTORED", nodeId: typeof input.nodeId === "string" ? input.nodeId : "NODE-LOCAL", expectedHash: activeTest.snapshot.ledgerHash, detectedHash: activeTest.testChainHash, description: `BLOCKCHAIN_RECOVERY: exact immutable controlled-test snapshot restored${root ? ` from root cause Block #${root.blockIndex}` : ""}.`, status: "RECOVERED", resolution: "Controlled overlay cleared; full ledger and replica snapshot restored without regenerating blocks." });
+    await recordSecurityEvent({ type: "BLOCKCHAIN_RESTORED", nodeId: typeof input.nodeId === "string" ? input.nodeId : "NODE-LOCAL", expectedHash: test.snapshot?.ledgerHash, detectedHash: test.testChainHash, description: `BLOCKCHAIN_RECOVERY: exact immutable controlled-test snapshot restored${root ? ` from root cause Block #${root.blockIndex}` : ""}.`, status: "RECOVERED", resolution: "Controlled overlay cleared; full ledger and replica snapshot restored without regenerating blocks." });
     return { message: "BLOCKCHAIN INTEGRITY RESTORED", rootCause: root, recovery, restoredFromTestSnapshot: true, controlledTest: lastTest, consensus: report(network) };
   }
 
@@ -477,7 +480,8 @@ export async function recoverBlockchainFromCanonical(input: { nodeId?: unknown }
   for (const node of network2.nodes) {
     if (node.stateHash !== network2.canonicalStateHash || node.status !== "HEALTHY") {
       const latest = network2.canonicalSnapshot.blocks.at(-1);
-      node.snapshot = clone(network2.canonicalSnapshot);
+      const snapshot = network2.canonicalSnapshot as LedgerSnapshot;
+      node.snapshot = clone(snapshot);
       node.stateHash = hashLedgerSnapshot(node.snapshot);
       node.chainHeight = latest?.index ?? 0;
       node.latestBlockHash = latest?.hash ?? "0";

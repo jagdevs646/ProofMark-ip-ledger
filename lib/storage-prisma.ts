@@ -47,21 +47,17 @@ export async function readStoredFile(location: StoredFileLocation, storageKey: s
 export async function writeStoredFile(location: StoredFileLocation, storageKey: string, bytes: Buffer) {
   const { put } = await getBlobClient();
   const filename = storageKey.split("/").pop() || "file";
-  const url = `${process.env.BLOB_READ_WRITE_TOKEN ? "https://" : ""}storage/${location}/${storageKey}`;
   const blob = await put(`${location}/${storageKey}`, bytes, { access: "public", addRandomSuffix: false });
   
-  await prisma.fileRecord.upsert({
-    where: { storageKey },
-    update: { [location === "primary" ? "primaryUrl" : "backupUrl"]: blob.url },
-    create: {
-      storageKey,
-      filename,
-      mimeType: "application/octet-stream",
-      fileSize: bytes.length,
-      sha256: "", // Will be set by caller
-      [location === "primary" ? "primaryUrl" : "backupUrl"]: blob.url,
-    },
-  });
+  // Try to update existing record
+  const existing = await prisma.fileRecord.findUnique({ where: { storageKey } });
+  if (existing) {
+    await prisma.fileRecord.update({
+      where: { storageKey },
+      data: { [location === "primary" ? "primaryUrl" : "backupUrl"]: blob.url },
+    });
+  }
+  // If no record exists, we don't create one - it should be created by storeUpload
 }
 
 export async function removeStoredFile(location: StoredFileLocation, storageKey: string) {

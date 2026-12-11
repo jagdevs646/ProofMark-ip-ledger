@@ -83,13 +83,13 @@ model FileRecord {
   mimeType  String
   fileSize  Int
   sha256    String   @unique
-  storageKey String
+  storageKey String   @unique
   primaryUrl String?
   backupUrl String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  asset IPAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  asset IPAsset? @relation(fields: [assetId], references: [id], onDelete: Cascade)
 
   @@index([sha256])
 }
@@ -209,6 +209,7 @@ model Node {
   chainHeight     Int             @default(0)
   latestBlockHash String
   stateHash       String
+  snapshot        Json?           // Full ledger snapshot for this node
   lastSeen        DateTime        @default(now())
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
@@ -226,6 +227,8 @@ model NetworkState {
   version            Int      @default(1)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+  activeControlledTestId String?
+  lastControlledTestId   String?
 
   @@index([canonicalStateHash])
 }

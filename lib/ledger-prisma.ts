@@ -251,7 +251,7 @@ async function setDifficulty(difficulty: number) {
 export async function getLedger(): Promise<LedgerState> {
   const [users, assets, blocks, licenses, royalties, transfers, auditEvents, difficulty] = await Promise.all([
     prisma.user.findMany(),
-    prisma.ipAsset.findMany({ orderBy: { registeredAt: "desc" } }),
+    prisma.iPAsset.findMany({ orderBy: { registeredAt: "desc" } }),
     prisma.block.findMany({ orderBy: { index: "asc" }, include: { transactions: { orderBy: { timestamp: "asc" } } } }),
     prisma.license.findMany({ orderBy: { createdAt: "desc" } }),
     prisma.royalty.findMany({ orderBy: { createdAt: "desc" } }),
@@ -353,7 +353,7 @@ async function seedLedger(): Promise<LedgerState> {
     const registrationId = `IP-2026-${String(index + 1).padStart(6, "0")}`;
     const storageKey = `seed/${filename}`;
 
-    const asset = await prisma.ipAsset.create({
+    const asset = await prisma.iPAsset.create({
       data: {
         id: assetId,
         registrationId,
@@ -409,7 +409,7 @@ async function seedLedger(): Promise<LedgerState> {
       },
     });
 
-    await prisma.ipAsset.update({
+    await prisma.iPAsset.update({
       where: { id: asset.id },
       data: { blockIndex: block.index, registrationTransactionId: tx.id },
     });
@@ -601,7 +601,7 @@ export async function registerAsset(input: Omit<IPAsset, "id" | "registrationId"
   asset.registrationTransactionId = tx.id;
 
   // Persist to DB
-  await prisma.ipAsset.create({
+  await prisma.iPAsset.create({
     data: {
       id: asset.id,
       registrationId: asset.registrationId,
@@ -817,7 +817,7 @@ export async function transferOwnership(actorId: string, input: { assetId: strin
   const transfer: OwnershipTransfer = { id: randomUUID(), assetId: asset.id, previousOwnerId: actorId, newOwnerId: input.newOwnerId, price: input.price, reason: input.reason, timestamp: tx.timestamp, transactionId: tx.id, blockIndex: block.index };
   asset.currentOwnerId = input.newOwnerId;
 
-  await prisma.ipAsset.update({ where: { id: asset.id }, data: { currentOwnerId: input.newOwnerId } });
+  await prisma.iPAsset.update({ where: { id: asset.id }, data: { currentOwnerId: input.newOwnerId } });
   await prisma.block.create({
     data: {
       id: block.id,
@@ -917,7 +917,7 @@ export async function resetLedger() {
   await prisma.royalty.deleteMany();
   await prisma.license.deleteMany();
   await prisma.ownershipTransfer.deleteMany();
-  await prisma.ipAsset.deleteMany();
+  await prisma.iPAsset.deleteMany();
   await prisma.transaction.deleteMany();
   await prisma.block.deleteMany();
   await prisma.user.deleteMany();

@@ -1,6 +1,6 @@
 import { prisma } from "./prisma";
 import { getLedger, IPAsset, recordIntegrityMismatch, recordIntegrityCheckSuccess } from "./ledger-prisma";
-import { readStoredFile, writeStoredFile } from "./storage-prisma";
+import { readStoredFile, writeStoredFile, removeStoredFile } from "./storage-prisma";
 import { recordSecurityEvent, resolveSecurityEvents } from "./security-prisma";
 import { randomUUID } from "crypto";
 
