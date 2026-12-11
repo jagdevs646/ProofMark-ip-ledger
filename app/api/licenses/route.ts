@@ -1,0 +1,6 @@
+import { NextResponse } from "next/server";
+import { createLicense, getLedger } from "@/lib/ledger";
+import { commitCanonicalLedgerMutation } from "@/lib/network";
+export const runtime = "nodejs";
+export async function GET() { const state = await getLedger(); return NextResponse.json({ licenses: state.licenses }); }
+export async function POST(request: Request) { try { const input = await request.json(); const result = await commitCanonicalLedgerMutation(() => createLicense(String(input.actorId || "user-jagdev"), { assetId: String(input.assetId), licenseeId: String(input.licenseeId || "user-rahul"), type: String(input.type || "Commercial"), startDate: String(input.startDate || new Date().toISOString().slice(0, 10)), endDate: String(input.endDate || "2027-08-12"), usageRights: String(input.usageRights || "Commercial use"), price: Number(input.price || 5000), royaltyPercent: Number(input.royaltyPercent || 10), territory: String(input.territory || "India"), commercial: Boolean(input.commercial ?? true) })); return NextResponse.json(result, { status: 201 }); } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Could not create license" }, { status: 400 }); } }

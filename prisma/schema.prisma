@@ -1,0 +1,184 @@
+// Optional relational model for a production persistence provider.
+// The running prototype uses a local JSON LedgerProvider so it starts with no DB setup.
+// Set DATABASE_URL="file:./proofmark.db" and migrate this schema to adopt Prisma/SQLite.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  passwordHash    String
+  displayName     String
+  role            String
+  walletBalance   Int      @default(50000)
+  royaltyEarnings Int      @default(0)
+  createdAt       DateTime @default(now())
+  createdAssets   IPAsset[] @relation("Creator")
+  ownedAssets     IPAsset[] @relation("Owner")
+  licenses        License[] @relation("Licensee")
+  transactions    Transaction[]
+  payouts         Royalty[] @relation("Recipient")
+  transfersFrom   OwnershipTransfer[] @relation("PreviousOwner")
+  transfersTo     OwnershipTransfer[] @relation("NewOwner")
+}
+
+model IPAsset {
+  id                        String   @id @default(cuid())
+  registrationId            String   @unique
+  title                     String
+  description               String
+  ipType                    String
+  category                  String
+  creationDate              DateTime
+  country                   String
+  keywords                  String
+  licenseType               String
+  royaltyPercent            Int
+  status                    String   @default("REGISTERED")
+  registeredAt              DateTime @default(now())
+  creatorId                 String
+  currentOwnerId            String
+  registrationTransactionId String
+  blockIndex                Int
+  creator                   User     @relation("Creator", fields: [creatorId], references: [id])
+  currentOwner              User     @relation("Owner", fields: [currentOwnerId], references: [id])
+  fileRecord                FileRecord?
+  licenses                  License[]
+  royalties                 Royalty[]
+  ownershipTransfers        OwnershipTransfer[]
+  transactions              Transaction[]
+  securityEvents            SecurityEvent[]
+}
+
+model FileRecord {
+  id          String   @id @default(cuid())
+  assetId     String   @unique
+  filename    String
+  mimeType    String
+  fileSize    Int
+  sha256      String   @unique
+  storageKey  String
+  createdAt   DateTime @default(now())
+  asset       IPAsset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+}
+
+model Block {
+  id           String        @id @default(cuid())
+  index        Int           @unique
+  timestamp    DateTime      @default(now())
+  previousHash String
+  hash         String        @unique
+  nonce        Int
+  merkleRoot   String
+  miningTimeMs Int
+  transactions Transaction[]
+}
+
+model Transaction {
+  id              String   @id
+  type            String
+  timestamp       DateTime @default(now())
+  payload         String
+  transactionHash String   @unique
+  actorId         String
+  assetId         String?
+  blockId         String
+  actor           User     @relation(fields: [actorId], references: [id])
+  asset           IPAsset? @relation(fields: [assetId], references: [id])
+  block           Block    @relation(fields: [blockId], references: [id])
+}
+
+model License {
+  id             String   @id @default(cuid())
+  assetId        String
+  licenseeId     String
+  type           String
+  startDate      DateTime
+  endDate        DateTime
+  usageRights    String
+  price          Int
+  royaltyPercent Int
+  territory      String
+  commercial     Boolean
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now())
+  purchasedAt    DateTime?
+  transactionId  String
+  asset          IPAsset  @relation(fields: [assetId], references: [id])
+  licensee       User     @relation("Licensee", fields: [licenseeId], references: [id])
+  royalties      Royalty[]
+}
+
+model Royalty {
+  id          String   @id @default(cuid())
+  assetId     String
+  licenseId   String
+  recipientId String?
+  amount      Int
+  kind        String
+  createdAt   DateTime @default(now())
+  transactionId String
+  asset       IPAsset  @relation(fields: [assetId], references: [id])
+  license     License  @relation(fields: [licenseId], references: [id])
+  recipient   User?    @relation("Recipient", fields: [recipientId], references: [id])
+}
+
+model OwnershipTransfer {
+  id              String   @id @default(cuid())
+  assetId         String
+  previousOwnerId String
+  newOwnerId      String
+  price           Int
+  reason          String
+  timestamp       DateTime @default(now())
+  transactionId   String
+  blockIndex      Int
+  asset           IPAsset  @relation(fields: [assetId], references: [id])
+  previousOwner   User     @relation("PreviousOwner", fields: [previousOwnerId], references: [id])
+  newOwner        User     @relation("NewOwner", fields: [newOwnerId], references: [id])
+}
+
+model BlockchainState {
+  id         Int      @id @default(1)
+  difficulty Int      @default(3)
+  updatedAt  DateTime @updatedAt
+}
+
+// These models mirror the filesystem-backed simulated-network provider used by
+// the prototype, making a later Prisma/PostgreSQL persistence migration direct.
+model Node {
+  id              String          @id @default(cuid())
+  nodeId          String          @unique
+  status          String          @default("HEALTHY")
+  chainHeight     Int             @default(0)
+  latestBlockHash String
+  stateHash       String
+  lastSeen        DateTime        @default(now())
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  securityEvents  SecurityEvent[]
+}
+
+model SecurityEvent {
+  id           String   @id @default(cuid())
+  type         String
+  nodeId       String?
+  ipAssetId    String?
+  expectedHash String?
+  detectedHash String?
+  description  String
+  timestamp    DateTime @default(now())
+  resolution   String?
+  status       String   @default("OPEN")
+  node         Node?    @relation(fields: [nodeId], references: [nodeId])
+  ipAsset      IPAsset? @relation(fields: [ipAssetId], references: [id])
+  @@index([nodeId])
+  @@index([ipAssetId])
+  @@index([timestamp])
+}
