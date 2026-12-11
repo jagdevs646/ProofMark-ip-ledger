@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { runBlockchainIntegrityAudit } from "@/lib/network";
+import { runBlockchainIntegrityAudit } from "@/lib/network-prisma";
 
 export const runtime = "nodejs";
 

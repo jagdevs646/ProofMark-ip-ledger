@@ -1,6 +1,7 @@
-// Optional relational model for a production persistence provider.
-// The running prototype uses a local JSON LedgerProvider so it starts with no DB setup.
-// Set DATABASE_URL="file:./proofmark.db" and migrate this schema to adopt Prisma/SQLite.
+// Prisma schema for ProofMark IP Ledger - PostgreSQL
+// Run: npx prisma migrate dev --name init
+// Deploy: npx prisma migrate deploy
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -9,6 +10,8 @@ datasource db {
   provider = "sqlite"
   url      = env("DATABASE_URL")
 }
+
+// ===== Core Ledger Models =====
 
 model User {
   id              String   @id @default(cuid())
@@ -19,13 +22,18 @@ model User {
   walletBalance   Int      @default(50000)
   royaltyEarnings Int      @default(0)
   createdAt       DateTime @default(now())
-  createdAssets   IPAsset[] @relation("Creator")
-  ownedAssets     IPAsset[] @relation("Owner")
-  licenses        License[] @relation("Licensee")
+  updatedAt       DateTime @updatedAt
+
+  createdAssets   IPAsset[]        @relation("Creator")
+  ownedAssets     IPAsset[]        @relation("Owner")
+  licenses        License[]        @relation("Licensee")
   transactions    Transaction[]
-  payouts         Royalty[] @relation("Recipient")
+  royalties       Royalty[]        @relation("Recipient")
   transfersFrom   OwnershipTransfer[] @relation("PreviousOwner")
   transfersTo     OwnershipTransfer[] @relation("NewOwner")
+
+  @@index([email])
+  @@index([role])
 }
 
 model IPAsset {
@@ -46,26 +54,44 @@ model IPAsset {
   currentOwnerId            String
   registrationTransactionId String
   blockIndex                Int
-  creator                   User     @relation("Creator", fields: [creatorId], references: [id])
-  currentOwner              User     @relation("Owner", fields: [currentOwnerId], references: [id])
-  fileRecord                FileRecord?
-  licenses                  License[]
-  royalties                 Royalty[]
-  ownershipTransfers        OwnershipTransfer[]
-  transactions              Transaction[]
-  securityEvents            SecurityEvent[]
+  fileHash                  String
+  storageKey                String
+  filename                  String
+  mimeType                  String
+  fileSize                  Int
+
+  creator           User       @relation("Creator", fields: [creatorId], references: [id])
+  currentOwner      User       @relation("Owner", fields: [currentOwnerId], references: [id])
+  fileRecord        FileRecord?
+  licenses          License[]
+  royalties         Royalty[]
+  ownershipTransfers OwnershipTransfer[]
+  transactions      Transaction[]
+  securityEvents    SecurityEvent[]
+
+  @@index([creatorId])
+  @@index([currentOwnerId])
+  @@index([registrationId])
+  @@index([blockIndex])
+  @@index([status])
 }
 
 model FileRecord {
-  id          String   @id @default(cuid())
-  assetId     String   @unique
-  filename    String
-  mimeType    String
-  fileSize    Int
-  sha256      String   @unique
-  storageKey  String
-  createdAt   DateTime @default(now())
-  asset       IPAsset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  id        String   @id @default(cuid())
+  assetId   String   @unique
+  filename  String
+  mimeType  String
+  fileSize  Int
+  sha256    String   @unique
+  storageKey String
+  primaryUrl String?
+  backupUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  asset IPAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([sha256])
 }
 
 model Block {
@@ -78,20 +104,30 @@ model Block {
   merkleRoot   String
   miningTimeMs Int
   transactions Transaction[]
+
+  @@index([index])
+  @@index([hash])
+  @@index([previousHash])
 }
 
 model Transaction {
-  id              String   @id
+  id              String      @id @default(cuid())
   type            String
-  timestamp       DateTime @default(now())
-  payload         String
-  transactionHash String   @unique
+  timestamp       DateTime    @default(now())
+  payload         String      // JSON
+  transactionHash String      @unique
   actorId         String
   assetId         String?
   blockId         String
-  actor           User     @relation(fields: [actorId], references: [id])
-  asset           IPAsset? @relation(fields: [assetId], references: [id])
-  block           Block    @relation(fields: [blockId], references: [id])
+  block           Block       @relation(fields: [blockId], references: [id])
+  actor           User        @relation(fields: [actorId], references: [id])
+  asset           IPAsset?    @relation(fields: [assetId], references: [id])
+
+  @@index([actorId])
+  @@index([assetId])
+  @@index([blockId])
+  @@index([type])
+  @@index([timestamp])
 }
 
 model License {
@@ -113,20 +149,29 @@ model License {
   asset          IPAsset  @relation(fields: [assetId], references: [id])
   licensee       User     @relation("Licensee", fields: [licenseeId], references: [id])
   royalties      Royalty[]
+
+  @@index([assetId])
+  @@index([licenseeId])
+  @@index([status])
 }
 
 model Royalty {
-  id          String   @id @default(cuid())
-  assetId     String
-  licenseId   String
-  recipientId String?
-  amount      Int
-  kind        String
-  createdAt   DateTime @default(now())
+  id            String   @id @default(cuid())
+  assetId       String
+  licenseId     String
+  recipientId   String?
+  amount        Int
+  kind          String   // CREATOR, COLLABORATOR, PLATFORM
+  createdAt     DateTime @default(now())
   transactionId String
-  asset       IPAsset  @relation(fields: [assetId], references: [id])
-  license     License  @relation(fields: [licenseId], references: [id])
-  recipient   User?    @relation("Recipient", fields: [recipientId], references: [id])
+  asset         IPAsset  @relation(fields: [assetId], references: [id])
+  license       License  @relation(fields: [licenseId], references: [id])
+  recipient     User?    @relation("Recipient", fields: [recipientId], references: [id])
+
+  @@index([assetId])
+  @@index([licenseId])
+  @@index([recipientId])
+  @@index([kind])
 }
 
 model OwnershipTransfer {
@@ -142,6 +187,11 @@ model OwnershipTransfer {
   asset           IPAsset  @relation(fields: [assetId], references: [id])
   previousOwner   User     @relation("PreviousOwner", fields: [previousOwnerId], references: [id])
   newOwner        User     @relation("NewOwner", fields: [newOwnerId], references: [id])
+
+  @@index([assetId])
+  @@index([previousOwnerId])
+  @@index([newOwnerId])
+  @@index([timestamp])
 }
 
 model BlockchainState {
@@ -150,8 +200,8 @@ model BlockchainState {
   updatedAt  DateTime @updatedAt
 }
 
-// These models mirror the filesystem-backed simulated-network provider used by
-// the prototype, making a later Prisma/PostgreSQL persistence migration direct.
+// ===== Network Models =====
+
 model Node {
   id              String          @id @default(cuid())
   nodeId          String          @unique
@@ -163,7 +213,50 @@ model Node {
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
   securityEvents  SecurityEvent[]
+
+  @@index([nodeId])
+  @@index([status])
+  @@index([stateHash])
 }
+
+model NetworkState {
+  id                 String   @id @default("singleton")
+  canonicalSnapshot  String   // JSON
+  canonicalStateHash String
+  version            Int      @default(1)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([canonicalStateHash])
+}
+
+// Controlled test state (stored in NetworkState or separate)
+model ControlledTest {
+  id                String   @id @default(cuid())
+  testId            String   @unique
+  status            String   // ACTIVE, RECOVERED
+  nodeId            String
+  blockIndex        Int
+  assetId           String?
+  failureType       String
+  storedHash        String
+  calculatedHash    String
+  rootCauseBlock    Int
+  startedAt         DateTime @default(now())
+  recoveredAt       DateTime?
+  securityEventId   String?
+  snapshot          String?  // JSON snapshot for recovery
+  testBlocks        String?  // JSON
+  testChainHash     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([testId])
+  @@index([status])
+  @@index([nodeId])
+}
+
+// ===== Security Models =====
 
 model SecurityEvent {
   id           String   @id @default(cuid())
@@ -175,10 +268,33 @@ model SecurityEvent {
   description  String
   timestamp    DateTime @default(now())
   resolution   String?
-  status       String   @default("OPEN")
-  node         Node?    @relation(fields: [nodeId], references: [nodeId])
+  status       String   @default("OPEN") // OPEN, RECOVERING, RECOVERED
+  node         Node?    @relation(fields: [nodeId], references: [id])
   ipAsset      IPAsset? @relation(fields: [ipAssetId], references: [id])
+
   @@index([nodeId])
   @@index([ipAssetId])
+  @@index([type])
+  @@index([status])
   @@index([timestamp])
+}
+
+// ===== Audit Models =====
+
+model AuditEvent {
+  id            String   @id @default(cuid())
+  type          String
+  assetId       String?
+  timestamp     DateTime @default(now())
+  detail        String
+  transactionId String
+
+  @@index([assetId])
+  @@index([type])
+  @@index([timestamp])
+}
+
+model StateLock {
+  id         String   @id
+  acquiredAt DateTime @default(now())
 }

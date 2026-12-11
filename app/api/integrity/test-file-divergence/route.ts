@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { IntegrityAssetNotFoundError, IntegrityInputError, createPrimaryFileDivergence, integrityTestEndpointEnabled } from "@/lib/integrity";
+import { IntegrityAssetNotFoundError, IntegrityInputError, createPrimaryFileDivergence, integrityTestEndpointEnabled } from "@/lib/integrity-prisma";
 
 export const runtime = "nodejs";
 

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { recoverBlockchainFromCanonical } from "@/lib/network";
+import { recoverBlockchainFromCanonical } from "@/lib/network-prisma";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
   try {

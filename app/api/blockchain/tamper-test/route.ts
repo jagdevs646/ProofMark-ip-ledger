@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { runControlledBlockTest } from "@/lib/network";
-import { tamperLedger } from "@/lib/ledger";
+import { runControlledBlockTest } from "@/lib/network-prisma";
+import { tamperLedger } from "@/lib/ledger-prisma";
 
 export const runtime = "nodejs";
 

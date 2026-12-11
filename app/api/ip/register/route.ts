@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { registerAsset } from "@/lib/ledger";
-import { storeUpload } from "@/lib/storage";
-import { commitCanonicalLedgerMutation } from "@/lib/network";
+import { registerAsset } from "@/lib/ledger-prisma";
+import { storeUpload } from "@/lib/storage-prisma";
+import { commitCanonicalLedgerMutation } from "@/lib/network-prisma";
 export const runtime = "nodejs";
 export async function POST(request: Request) { try { const form = await request.formData(); const file = form.get("file"); if (!(file instanceof File)) return NextResponse.json({ error: "A file is required." }, { status: 400 }); const creatorId = String(form.get("creatorId") || "user-jagdev"); const asset = await commitCanonicalLedgerMutation(async () => { const stored = await storeUpload(file); return registerAsset({ title: String(form.get("title") || "Untitled work").trim(), description: String(form.get("description") || ""), ipType: String(form.get("ipType") || "Copyright"), category: String(form.get("category") || "Other"), creatorId, currentOwnerId: creatorId, ...stored, creationDate: String(form.get("creationDate") || new Date().toISOString().slice(0, 10)), country: String(form.get("country") || "India"), keywords: String(form.get("keywords") || "").split(",").map((item) => item.trim()).filter(Boolean), licenseType: String(form.get("licenseType") || "Non-exclusive"), royaltyPercent: Number(form.get("royaltyPercent") || 10) }); }); return NextResponse.json(asset, { status: 201 }); } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Registration failed" }, { status: 400 }); } }
