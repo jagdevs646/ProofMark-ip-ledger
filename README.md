@@ -109,6 +109,6 @@ npx prisma db push
 npm run dev
 ```
 
-Vercel deployments run `prisma db push` before the Next.js build. Configure `DATABASE_URL` in the Vercel project as a PostgreSQL connection string. Do not use a SQLite `file:` URL for deployment.
+Vercel deployments run `prisma db push` before the Next.js build. Add `DATABASE_URL` in the Vercel project's Settings → Environment Variables as a PostgreSQL connection string, and enable it for the environments you deploy (Production and Preview as needed). Do not use a SQLite `file:` URL for deployment. Add `BLOB_READ_WRITE_TOKEN` there as well if you use IP uploads or file recovery. These values must be configured in Vercel; they are intentionally not stored in `vercel.json` or the repository. Redeploy after changing environment variables.
 
 For a real production system, add authentication and authorization, malware scanning, encrypted object storage, backup retention, rate limiting, background jobs, legal workflows, and an audited distributed-ledger provider. This prototype demonstrates the principles—not the security guarantees—of a mature public blockchain.
