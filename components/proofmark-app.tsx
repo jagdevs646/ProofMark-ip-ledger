@@ -24,7 +24,24 @@ const short = (value?: string) => value ? `${value.slice(0, 10)}…${value.slice
 const currency = (value: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(value);
 const format = (value: string) => new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
-async function api<T>(url: string, options?: RequestInit): Promise<T> { const response = await fetch(url, { cache: "no-store", ...options, headers: { "Cache-Control": "no-store", ...options?.headers } }); const body = await response.json(); if (!response.ok) throw new Error(body.error || "Request failed"); return body as T; }
+async function api<T>(url: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(url, { cache: "no-store", ...options, headers: { "Cache-Control": "no-store", ...options?.headers } });
+  const responseText = await response.text();
+  let body: { error?: string } & Record<string, unknown> = {};
+  if (responseText) {
+    try {
+      body = JSON.parse(responseText) as typeof body;
+    } catch {
+      const contentType = response.headers.get("content-type") || "unknown content type";
+      throw new Error(response.ok
+        ? `The server returned an unreadable response (${contentType}).`
+        : `Request failed (${response.status}); the server returned ${contentType} instead of JSON.`);
+    }
+  }
+  if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
+  if (!responseText) throw new Error("The server returned an empty response.");
+  return body as T;
+}
 
 export default function ProofMarkApp({ initialView = "dashboard" }: { initialView?: string }) {
   const [view, setView] = useState(initialView); const [data, setData] = useState<Dashboard | null>(null); const [loading, setLoading] = useState(true); const [notice, setNotice] = useState(""); const [error, setError] = useState(""); const [menuOpen, setMenuOpen] = useState(false); const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null); const [registerOpen, setRegisterOpen] = useState(false); const [licenseOpen, setLicenseOpen] = useState(false); const [transferOpen, setTransferOpen] = useState(false); const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false); const [busy, setBusy] = useState(false); const [verifyResult, setVerifyResult] = useState<{ asset?: Asset; uploaded?: { filename: string; fileHash: string }; block?: Block } | null>(null); const [integrityReport, setIntegrityReport] = useState<IntegrityReport | null>(null); const [selectedNodeId, setSelectedNodeId] = useState("NODE-E"); const [browserNodeId, setBrowserNodeId] = useState("");

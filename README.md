@@ -99,14 +99,16 @@ Core endpoints:
 
 The divergence endpoint is a controlled development test, not the main integrity workflow.
 
-## Optional Prisma migration
+## Database setup
 
-The running prototype needs no database setup. A local `.env` already supplies the SQLite `DATABASE_URL` required by Prisma commands. Its Prisma schema contains relational `Node` and `SecurityEvent` models alongside the IP ledger models to make a future SQLite/PostgreSQL persistence migration straightforward.
+The application uses PostgreSQL so the ledger and network state persist across Vercel function instances. For local development, start the included PostgreSQL service with Docker Compose, then set `DATABASE_URL` from `.env.example`.
 
 ```powershell
-$env:DATABASE_URL = "file:./proofmark.db"
-npm run db:generate
-npm run db:push
+docker compose up -d db
+npx prisma db push
+npm run dev
 ```
+
+Vercel deployments run `prisma db push` before the Next.js build. Configure `DATABASE_URL` in the Vercel project as a PostgreSQL connection string. Do not use a SQLite `file:` URL for deployment.
 
 For a real production system, add authentication and authorization, malware scanning, encrypted object storage, backup retention, rate limiting, background jobs, legal workflows, and an audited distributed-ledger provider. This prototype demonstrates the principles—not the security guarantees—of a mature public blockchain.
