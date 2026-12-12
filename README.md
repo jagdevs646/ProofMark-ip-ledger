@@ -1,114 +1,57 @@
-# ProofMark — simulated IP ledger
+# ProofMark — blockchain IP record portal
 
-ProofMark is a full-stack educational prototype for blockchain-inspired intellectual-property registration, file integrity, replicated ledgers, consensus, and recovery. It never connects to Ethereum, wallets, cryptocurrency, a public blockchain, or real payment rails.
+ProofMark is an educational prototype for recording intellectual-property metadata, SHA-256 fingerprints, ownership events, and licenses in a simulated blockchain ledger. It does not connect to Ethereum, wallets, cryptocurrency, a public blockchain, or real payment rails.
 
-> This prototype demonstrates blockchain-based registration, verification, licensing and ownership tracking. Blockchain registration alone does not establish legal copyright ownership, and this application is not an official copyright registry or legal authority.
+> ProofMark records evidence and history; it is not an official copyright registry and does not establish legal copyright ownership.
+
+## File privacy model
+
+ProofMark does not upload or retain original work files. If a user selects a work during registration or verification, the browser computes its SHA-256 fingerprint locally with the Web Crypto API. The browser sends only the 64-character fingerprint and IP-record metadata to the server. The file bytes, original filename, and MIME type are not sent to the backend.
+
+The PostgreSQL database stores IP metadata, the fingerprint, transactions, linked blocks, ownership/license history, and audit events. No file uploads, stored copies, backups, or restore operations are part of the active application. The upload endpoint returns `410 Gone`; the retired file-integrity endpoints also return `410 Gone`.
+
+Legacy `FileRecord` schema fields are retained temporarily for compatibility with existing databases; current routes do not read or write them. This code update does not delete files that an earlier version may already have placed in local storage or a Vercel Blob bucket. Those need a separate, explicitly approved cleanup.
 
 ## Start locally
 
 ```powershell
 cd "C:\Users\jagde\OneDrive\Documents\ChatGPT\Blockchain"
 npm install
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000). One Next.js process serves both the React frontend and backend API routes.
-
-Run the production build or the isolated end-to-end test suite with:
-
-```powershell
-npm run build
-npm test
-```
-
-`npm test` starts a temporary isolated app storage area, so it does not alter your normal ledger or uploads.
-
-## Persistence and storage
-
-The default provider writes durable prototype state locally:
-
-```text
-storage/
-  ledger.json              registered assets, blocks, transactions, licenses
-  node-network.json        simulated node replicas and canonical state
-  security-events.json     persistent detection and recovery history
-  uploads/                 primary file copies
-  backups/                 independently verified backup copies
-```
-
-When a work is registered, the original bytes are stored in both `uploads/` and `backups/`; the SHA-256 hash is written to the blockchain record. The Integrity Lab reads the actual primary bytes again, hashes them, and compares that fresh result to the registered fingerprint. It never relies on the filename or file size.
-
-The backup is not blindly trusted: it is eligible for restoration only when its newly calculated hash also matches the canonical registered fingerprint.
-
-`PROOFMARK_STORAGE_DIR` can point the app at a different storage root for testing or an isolated environment. `PROOFMARK_ENABLE_INTEGRITY_TESTS=true` enables the development-only file-divergence endpoint outside `next dev`.
-
-## Integrity Lab
-
-Use **Integrity Lab** to select a registered work and click **Verify Work Integrity**.
-
-- Matching bytes show `FILE INTEGRITY VERIFIED`.
-- Changed bytes show `FILE INTEGRITY FAILED`.
-- A missing primary file shows `FILE NOT FOUND`.
-- **Restore verified copy** appears only when the backup independently matches the blockchain fingerprint. The recovery and the original security event remain in persistent security history.
-
-The seeded `Jammu Nights` work includes physical primary and backup demo copies so this can be demonstrated immediately on a fresh run.
-
-## Simulated node network
-
-The **Node Network** page is explicitly labeled a **simulated distributed ledger / consensus prototype**. It starts with five replicas (`NODE-A` through `NODE-E`) and calculates a deterministic state hash from blocks, transactions, asset fingerprints, ownership, and licenses.
-
-The network groups equal state hashes, requires a simple majority quorum, and selects the majority snapshot as canonical. A divergent replica displays the exact message:
-
-```text
-DATABASE RECORD COMPROMISED
-```
-
-The controlled **Node Integrity Test** can create a divergent state on a selected replica. A network check identifies it without trusting that node's local record. **Restore node** copies the canonical majority snapshot back to the affected replica and records the state progression:
-
-```text
-COMPROMISED → RECOVERING → RECOVERED → HEALTHY
-```
-
-You can optionally register the current browser's generated logical node ID. This does not claim that another browser is a real peer-to-peer blockchain node; it models an application-backed replica identity only.
-
-## Architecture
-
-```text
-Next.js UI + route handlers
-  ├─ lib/storage.ts       primary and backup local file providers
-  ├─ lib/integrity.ts     fresh file re-hash and verified backup recovery
-  ├─ lib/blockchain.ts    SHA-256, Merkle roots, proof-of-work, chain validation
-  ├─ lib/ledger.ts        assets, blocks, licensing, royalties, ownership
-  ├─ lib/network.ts       replicas, quorum consensus, canonical-node recovery
-  └─ lib/security.ts      persistent security-event audit history
-```
-
-Blocks contain fingerprints and metadata, not the original uploaded bytes. The mining difficulty is intentionally low (`000`) so the demonstration remains responsive.
-
-## API surface
-
-Core endpoints:
-
-- `POST /api/ip/register`, `POST /api/ip/upload`, `POST /api/ip/verify`
-- `POST /api/integrity/verify`, `POST /api/integrity/restore`
-- `GET|POST /api/nodes`, `POST /api/nodes/register`
-- `GET /api/nodes/:id/state`, `POST /api/nodes/:id/sync`
-- `GET|POST /api/network/consensus`, `POST /api/network/verify`
-- `POST /api/network/diverge`, `POST /api/network/restore`
-- `GET /api/security-events`, `GET /api/blockchain`, `GET /api/transactions`
-
-The divergence endpoint is a controlled development test, not the main integrity workflow.
-
-## Database setup
-
-The application uses PostgreSQL so the ledger and network state persist across Vercel function instances. For local development, start the included PostgreSQL service with Docker Compose, then set `DATABASE_URL` from `.env.example`.
-
-```powershell
 docker compose up -d db
 npx prisma db push
 npm run dev
 ```
 
-Vercel deployments run `prisma db push` before the Next.js build. Add `DATABASE_URL` in the Vercel project's Settings → Environment Variables as a PostgreSQL connection string, and enable it for the environments you deploy (Production and Preview as needed). Do not use a SQLite `file:` URL for deployment. Add `BLOB_READ_WRITE_TOKEN` there as well if you use IP uploads or file recovery. These values must be configured in Vercel; they are intentionally not stored in `vercel.json` or the repository. Redeploy after changing environment variables.
+Open [http://localhost:3000](http://localhost:3000). One Next.js process serves both the UI and backend API routes.
 
-For a real production system, add authentication and authorization, malware scanning, encrypted object storage, backup retention, rate limiting, background jobs, legal workflows, and an audited distributed-ledger provider. This prototype demonstrates the principles—not the security guarantees—of a mature public blockchain.
+Run checks with:
+
+```powershell
+npx tsc --noEmit
+npm run build
+npm test
+```
+
+## Main flows
+
+### Register an IP record
+
+Optionally select a work (up to 25 MB) for local browser hashing, or paste its existing 64-character SHA-256 fingerprint. Submit the IP title, description, type, creator, rights metadata, and fingerprint; the backend records those values in the ledger without receiving the file.
+
+### Verify a work
+
+The browser hashes the selected work locally and sends only the resulting SHA-256 fingerprint. The registry reports whether that exact fingerprint is present. Hash matching verifies byte identity only; it is not a legal ownership determination.
+
+### Audit the ledger and network
+
+The Blockchain and Ledger Audit pages recalculate transaction hashes, Merkle roots, block hashes, and previous-block links. The Node Network page demonstrates simulated replicas and majority consensus. These are ledger-record demonstrations; there is no file storage or file recovery.
+
+## Database setup
+
+The application uses PostgreSQL so IP records and ledger state persist across Vercel function instances. For local development, start the included PostgreSQL service with Docker Compose, set `DATABASE_URL` from `.env.example`, and run `npx prisma db push`.
+
+Vercel deployments run `prisma db push` before the Next.js build. Configure `DATABASE_URL` in the Vercel project settings as a PostgreSQL connection string for each environment you deploy. No Blob token is needed by the current application.
+
+## Prototype limitations
+
+The network and blockchain are simulated, the account is a demo identity, and marketplace values are not real payments. A production registry would need authentication, access controls, a public verification design, legal workflows, and a genuinely distributed ledger.

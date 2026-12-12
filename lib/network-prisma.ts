@@ -1,22 +1,8 @@
 import { prisma } from "./prisma";
 import { getLedger, LedgerState, restoreCanonicalBlocks } from "./ledger-prisma";
 import { LedgerBlock } from "./blockchain";
-import { sha256, stable, validateChain } from "./blockchain";
+import { hashBlock, hashTransaction, merkleRoot, sha256, stable, validateChain } from "./blockchain";
 import { randomUUID } from "crypto";
-
-export type FileAuditStatus = "MATCH" | "MISMATCH" | "MISSING";
-
-export type FileAuditItem = {
-  assetId: string;
-  registrationId: string;
-  title: string;
-  filename: string;
-  storageKey: string;
-  registeredHash: string;
-  currentHash: string | null;
-  status: FileAuditStatus;
-  healthy: boolean;
-};
 
 export type BlockAuditDetail = {
   blockIndex: number;
@@ -29,16 +15,14 @@ export type BlockAuditDetail = {
   previousHash: string;
   expectedPreviousHash: string;
   transactionTypes: string[];
-  fileAudits: FileAuditItem[];
   problems: any[];
   rootCauseBlock?: number;
 };
 
 export type AuditSummary = {
   blocksChecked: number;
-  filesChecked: number;
-  fileFingerprintsMatched: number;
-  fileFingerprintsTotal: number;
+  ipRecordsChecked: number;
+  transactionsChecked: number;
   blockHashesMatched: number;
   blockHashesTotal: number;
   chainLinksValid: number;
@@ -48,12 +32,10 @@ export type AuditSummary = {
 export type BlockchainAuditReport = {
   valid: boolean;
   blockchainValid: boolean;
-  filesValid: boolean;
   checkedAt: string;
   summary: AuditSummary;
   blocks: BlockAuditDetail[];
   rootCause?: BlockAuditDetail;
-  fileFailures: Array<{ blockIndex: number; fileAudit: FileAuditItem }>;
   errors: Array<{ blockIndex: number; expected?: string; actual?: string; reason: string; code?: string; status?: string }>;
   downstreamInvalidBlocks: number[];
   validation: any;
@@ -389,7 +371,7 @@ export async function createDivergentNodeState(input: { nodeId?: unknown; assetI
   return { node: { ...node, snapshot: undefined }, expectedCanonicalHash: network.canonicalSnapshot.assets.find((candidate: any) => candidate.id === assetId)?.fileHash, detectedNodeHash: asset.fileHash, assetId };
 }
 
-export async function restoreNodeFromCanonical(input: { nodeId?: unknown; restoreFile?: unknown }) {
+export async function restoreNodeFromCanonical(input: { nodeId?: unknown }) {
   await assertNoActiveControlledTest();
   const nodeId = typeof input.nodeId === "string" ? input.nodeId : "NODE-E";
   let network = await openNetwork();
@@ -397,7 +379,7 @@ export async function restoreNodeFromCanonical(input: { nodeId?: unknown; restor
   if (!before.consensusAchieved) throw new Error("Canonical recovery is unavailable because the network has no quorum.");
   network = await openNetwork();
   const node = findNode(network, nodeId);
-  const divergentAsset = (node.snapshot as any).assets.find((asset: any) => asset.fileHash !== network.canonicalSnapshot.assets.find((candidate: any) => candidate.id === asset.id)?.fileHash);
+  const divergentRecord = (node.snapshot as any).assets.find((asset: any) => asset.fileHash !== network.canonicalSnapshot.assets.find((candidate: any) => candidate.id === asset.id)?.fileHash);
   node.status = "RECOVERING";
   node.updatedAt = isoNow();
   await saveNetwork(network);
@@ -412,8 +394,8 @@ export async function restoreNodeFromCanonical(input: { nodeId?: unknown; restor
   node.status = "HEALTHY";
   await saveNetwork(network);
   await resolveSecurityEvents({ type: "DATABASE_RECORD_COMPROMISED", nodeId: node.nodeId }, "Node ledger restored from the canonical majority state.");
-  await recordSecurityEvent({ type: "BLOCKCHAIN_RESTORED", nodeId: node.nodeId, ipAssetId: divergentAsset?.id, expectedHash: network.canonicalStateHash, detectedHash: node.stateHash, description: `Node ${node.nodeId} recovered from canonical network consensus.`, status: "RECOVERED", resolution: "COMPROMISED → RECOVERING → RECOVERED → HEALTHY" });
-  return { node: { ...node, snapshot: undefined }, transitions: ["COMPROMISED", "RECOVERING", "RECOVERED", "HEALTHY"], fileRecovery: undefined, consensus: report(network) };
+  await recordSecurityEvent({ type: "BLOCKCHAIN_RESTORED", nodeId: node.nodeId, ipAssetId: divergentRecord?.id, expectedHash: network.canonicalStateHash, detectedHash: node.stateHash, description: `Node ${node.nodeId} recovered from canonical network consensus.`, status: "RECOVERED", resolution: "COMPROMISED → RECOVERING → RECOVERED → HEALTHY" });
+  return { node: { ...node, snapshot: undefined }, transitions: ["COMPROMISED", "RECOVERING", "RECOVERED", "HEALTHY"], consensus: report(network) };
 }
 
 export async function recoverBlockchainFromCanonical(input: { nodeId?: unknown } = {}) {
@@ -495,40 +477,31 @@ export async function recoverBlockchainFromCanonical(input: { nodeId?: unknown }
   return { message: "BLOCKCHAIN INTEGRITY RESTORED", rootCause: root, recovery, restoredFromTestSnapshot: false, consensus: report(network2) };
 }
 
-export async function syncNodeFromCanonical(nodeId: string) { return restoreNodeFromCanonical({ nodeId, restoreFile: false }); }
+export async function syncNodeFromCanonical(nodeId: string) { return restoreNodeFromCanonical({ nodeId }); }
 
-// Blockchain integrity audit functions (ported from original network.ts)
+// Read-only audit functions for the blockchain IP-record ledger.
 export async function runBlockchainIntegrityAudit() {
   const ledger = await getLedger();
   const blocks = ledger.blocks;
-  const assetsMap = new Map<string, any>();
-  for (const asset of ledger.assets) {
-    assetsMap.set(asset.id, asset);
-  }
-
   const blockAudits: any[] = [];
   let rootCause: any = undefined;
-  let filesChecked = 0;
-  let fileFingerprintsMatched = 0;
-  let fileFingerprintsTotal = 0;
   let blockHashesMatched = 0;
   const blockHashesTotal = blocks.length;
   let chainLinksValid = 0;
   const chainLinksTotal = Math.max(0, blocks.length - 1);
-  const fileFailures: any[] = [];
 
   for (let position = 0; position < blocks.length; position += 1) {
     const block = blocks[position];
     const previous = blockAudits[position - 1];
     const expectedPreviousHash = position === 0 ? "0" : previous.calculatedHash;
-    const calculatedHash = require("./blockchain").hashBlock(block, block.nonce);
+    const calculatedHash = hashBlock(block, block.nonce);
     const problems: any[] = [];
 
     if (!block.id || block.index !== position || !block.timestamp || !Array.isArray(block.transactions) || !Number.isInteger(block.nonce)) {
       problems.push({ code: "BLOCK_STRUCTURE_INVALID", message: "Block structure is invalid for its position in the chain." });
     }
 
-    const expectedMerkleRoot = require("./blockchain").merkleRoot(block.transactions);
+    const expectedMerkleRoot = merkleRoot(block.transactions);
     const merkleRootValid = block.merkleRoot === expectedMerkleRoot;
     if (!merkleRootValid) {
       problems.push({ code: "MERKLE_ROOT_MISMATCH", message: "Merkle root does not match the transactions in this block.", expected: expectedMerkleRoot, actual: block.merkleRoot });
@@ -536,8 +509,8 @@ export async function runBlockchainIntegrityAudit() {
 
     for (const transaction of block.transactions) {
       const { transactionHash, ...unsigned } = transaction;
-      const expectedTransactionHash = require("./blockchain").hashTransaction(unsigned);
-      const legacyExpected = !("assetId" in transaction) ? require("./blockchain").hashTransaction({ ...unsigned, assetId: undefined }) : undefined;
+      const expectedTransactionHash = hashTransaction(unsigned);
+      const legacyExpected = !("assetId" in transaction) ? hashTransaction({ ...unsigned, assetId: undefined }) : undefined;
       if (transactionHash !== expectedTransactionHash && transactionHash !== legacyExpected) {
         problems.push({ code: "TRANSACTION_HASH_MISMATCH", message: `Transaction ${transaction.id} does not match its stored hash.`, expected: expectedTransactionHash, actual: transactionHash, transactionId: transaction.id });
       }
@@ -559,12 +532,8 @@ export async function runBlockchainIntegrityAudit() {
       }
     }
 
-    // File audits would need storage access - simplified for now
-    const fileAudits: any[] = [];
-
     const followsRootCause = Boolean(rootCause);
-    const hasBlockStructureError = problems.some((p) => p.code !== "FILE_INTEGRITY_FAILED" && p.code !== "FILE_NOT_FOUND");
-    const status = followsRootCause ? "CASCADE" : hasBlockStructureError ? "ROOT_CAUSE" : "VALID";
+    const status = followsRootCause ? "CASCADE" : problems.length ? "ROOT_CAUSE" : "VALID";
 
     const result = {
       blockIndex: block.index,
@@ -577,7 +546,6 @@ export async function runBlockchainIntegrityAudit() {
       previousHash: block.previousHash,
       expectedPreviousHash,
       transactionTypes: block.transactions.map((tx: any) => tx.type),
-      fileAudits,
       problems,
       rootCauseBlock: status === "CASCADE" ? rootCause?.blockIndex : undefined,
     };
@@ -588,9 +556,8 @@ export async function runBlockchainIntegrityAudit() {
     blockAudits.push(result);
   }
 
-  const blockchainValid = !rootCause;
-  const filesValid = fileFailures.length === 0;
-  const valid = blockchainValid && filesValid;
+  const validation = validateChain(blocks);
+  const blockchainValid = validation.valid;
 
   const errors = blockAudits.flatMap((result) =>
     result.problems.map((problem: any) => ({
@@ -603,18 +570,14 @@ export async function runBlockchainIntegrityAudit() {
     }))
   );
 
-  const validation = require("./blockchain").validateChain(blocks);
-
   return {
-    valid,
+    valid: blockchainValid,
     blockchainValid,
-    filesValid,
     checkedAt: new Date().toISOString(),
     summary: {
       blocksChecked: blocks.length,
-      filesChecked,
-      fileFingerprintsMatched,
-      fileFingerprintsTotal,
+      ipRecordsChecked: ledger.assets.length,
+      transactionsChecked: blocks.reduce((count, block) => count + block.transactions.length, 0),
       blockHashesMatched,
       blockHashesTotal,
       chainLinksValid,
@@ -622,7 +585,6 @@ export async function runBlockchainIntegrityAudit() {
     },
     blocks: blockAudits,
     rootCause,
-    fileFailures,
     errors,
     downstreamInvalidBlocks: blockAudits.filter((b: any) => b.status === "CASCADE").map((b: any) => b.blockIndex),
     validation,

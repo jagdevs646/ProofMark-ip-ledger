@@ -55,6 +55,7 @@ model IPAsset {
   registrationTransactionId String
   blockIndex                Int
   fileHash                  String
+  // Compatibility metadata only; current registration never sends original files.
   storageKey                String
   filename                  String
   mimeType                  String
@@ -76,6 +77,8 @@ model IPAsset {
   @@index([status])
 }
 
+// Legacy table retained to avoid destructive schema changes to older databases.
+// Active application routes do not read or write FileRecord entries.
 model FileRecord {
   id        String   @id @default(cuid())
   assetId   String   @unique

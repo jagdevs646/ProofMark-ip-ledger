@@ -335,23 +335,23 @@ async function seedLedger(): Promise<LedgerState> {
   });
 
   const sampleAssets = [
-    ["Jammu Nights", "Music", "Original Music Track", "my-song.mp3"],
-    ["Monsoon Street", "Photography", "Photography", "monsoon-street.jpg"],
-    ["Research Paper", "Research", "Research", "distributed-rights.pdf"],
-    ["Digital Artwork", "Artwork", "Artwork", "aurora-canvas.png"],
-    ["ProofMark Source", "Software", "Software", "proofmark-core.ts"],
-    ["Market Outlook", "Document", "Business", "market-outlook.pdf"],
+    ["Jammu Nights", "Music", "Original Music Track"],
+    ["Monsoon Street", "Photography", "Photography"],
+    ["Research Paper", "Research", "Research"],
+    ["Digital Artwork", "Artwork", "Artwork"],
+    ["ProofMark Source", "Software", "Software"],
+    ["Market Outlook", "Document", "Business"],
   ];
 
   const createdAssets: any[] = [];
   const createdBlocks: any[] = [];
 
   for (let index = 0; index < sampleAssets.length; index++) {
-    const [title, ipType, category, filename] = sampleAssets[index];
+    const [title, ipType, category] = sampleAssets[index];
     const assetId = `asset-demo-${index + 1}`;
-    const fileHash = createHash("sha256").update(`${filename}:demo-proofmark-content`).digest("hex");
     const registrationId = `IP-2026-${String(index + 1).padStart(6, "0")}`;
-    const storageKey = `seed/${filename}`;
+    const fileHash = createHash("sha256").update(`ProofMark demo IP record:${registrationId}:${title}`).digest("hex");
+    const storageKey = `fingerprint/${fileHash}`;
 
     const asset = await prisma.iPAsset.create({
       data: {
@@ -374,9 +374,9 @@ async function seedLedger(): Promise<LedgerState> {
         blockIndex: 0,
         fileHash,
         storageKey,
-        filename,
+        filename: "Content not stored",
         mimeType: "application/octet-stream",
-        fileSize: 1250000 + index * 174000,
+        fileSize: 0,
       },
     });
 
@@ -671,7 +671,7 @@ export async function verifyHash(fileHash: string, actorId = "user-jagdev") {
     type: "IP_VERIFIED",
     assetId: asset?.id,
     timestamp: new Date().toISOString(),
-    detail: asset ? `${asset.title} hash matched a registered file (registry lookup)` : "An uploaded file did not match the registry",
+    detail: asset ? `${asset.title} fingerprint matched a registered IP record` : "A locally calculated fingerprint did not match the registry",
     transactionId: dummyTxId,
   };
   await prisma.auditEvent.create({ data: auditEvent });
