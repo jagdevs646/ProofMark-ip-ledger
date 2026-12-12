@@ -119,6 +119,8 @@ model Transaction {
   timestamp       DateTime    @default(now())
   payload         String      // JSON
   transactionHash String      @unique
+  publicKey       String?
+  signature       String?
   actorId         String
   assetId         String?
   blockId         String

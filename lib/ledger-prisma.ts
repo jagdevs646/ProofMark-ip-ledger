@@ -600,62 +600,65 @@ export async function registerAsset(input: Omit<IPAsset, "id" | "registrationId"
   asset.blockIndex = block.index;
   asset.registrationTransactionId = tx.id;
 
-  // Persist to DB
-  await prisma.iPAsset.create({
-    data: {
-      id: asset.id,
-      registrationId: asset.registrationId,
-      title: asset.title,
-      description: asset.description,
-      ipType: asset.ipType,
-      category: asset.category,
-      creationDate: new Date(asset.creationDate),
-      country: asset.country,
-      keywords: asset.keywords.join(","),
-      licenseType: asset.licenseType,
-      royaltyPercent: asset.royaltyPercent,
-      status: asset.status,
-      registeredAt: new Date(asset.registeredAt),
-      creatorId: asset.creatorId,
-      currentOwnerId: asset.currentOwnerId,
-      registrationTransactionId: asset.registrationTransactionId,
-      blockIndex: asset.blockIndex,
-      fileHash: asset.fileHash,
-      storageKey: asset.storageKey,
-      filename: asset.filename,
-      mimeType: asset.mimeType,
-      fileSize: asset.fileSize,
-    },
-  });
-
-  await prisma.block.create({
-    data: {
-      id: block.id,
-      index: block.index,
-      timestamp: new Date(block.timestamp),
-      previousHash: block.previousHash,
-      hash: block.hash,
-      nonce: block.nonce,
-      merkleRoot: block.merkleRoot,
-      miningTimeMs: block.miningTimeMs,
-      transactions: {
-        create: block.transactions.map((t) => ({
-          id: t.id,
-          type: t.type,
-          timestamp: new Date(t.timestamp),
-          actorId: t.actorId,
-          assetId: t.assetId,
-          payload: JSON.stringify(t.payload),
-          transactionHash: t.transactionHash,
-          publicKey: t.publicKey,
-          signature: t.signature,
-        })),
+  // Keep the registry row, block, transaction, and audit record in one commit.
+  // A failed blockchain write must not leave a partially registered IP record.
+  await prisma.$transaction(async (db) => {
+    await db.iPAsset.create({
+      data: {
+        id: asset.id,
+        registrationId: asset.registrationId,
+        title: asset.title,
+        description: asset.description,
+        ipType: asset.ipType,
+        category: asset.category,
+        creationDate: new Date(asset.creationDate),
+        country: asset.country,
+        keywords: asset.keywords.join(","),
+        licenseType: asset.licenseType,
+        royaltyPercent: asset.royaltyPercent,
+        status: asset.status,
+        registeredAt: new Date(asset.registeredAt),
+        creatorId: asset.creatorId,
+        currentOwnerId: asset.currentOwnerId,
+        registrationTransactionId: asset.registrationTransactionId,
+        blockIndex: asset.blockIndex,
+        fileHash: asset.fileHash,
+        storageKey: asset.storageKey,
+        filename: asset.filename,
+        mimeType: asset.mimeType,
+        fileSize: asset.fileSize,
       },
-    },
-  });
+    });
 
-  await prisma.auditEvent.create({
-    data: { id: randomUUID(), type: tx.type, assetId: asset.id, timestamp: new Date(tx.timestamp), detail: `${asset.title} registered by ${creator}`, transactionId: tx.id },
+    await db.block.create({
+      data: {
+        id: block.id,
+        index: block.index,
+        timestamp: new Date(block.timestamp),
+        previousHash: block.previousHash,
+        hash: block.hash,
+        nonce: block.nonce,
+        merkleRoot: block.merkleRoot,
+        miningTimeMs: block.miningTimeMs,
+        transactions: {
+          create: block.transactions.map((t) => ({
+            id: t.id,
+            type: t.type,
+            timestamp: new Date(t.timestamp),
+            actorId: t.actorId,
+            assetId: t.assetId,
+            payload: JSON.stringify(t.payload),
+            transactionHash: t.transactionHash,
+            publicKey: t.publicKey,
+            signature: t.signature,
+          })),
+        },
+      },
+    });
+
+    await db.auditEvent.create({
+      data: { id: randomUUID(), type: tx.type, assetId: asset.id, timestamp: new Date(tx.timestamp), detail: `${asset.title} registered by ${creator}`, transactionId: tx.id },
+    });
   });
 
   return { asset, block, transaction: tx };
